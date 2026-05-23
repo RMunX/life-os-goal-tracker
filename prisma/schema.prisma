@@ -1,0 +1,201 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Category {
+  LIFE
+  FINANCE
+  CAREER
+  PRODUCTIVITY
+  HEALTH
+  RELATIONSHIP
+}
+
+enum GoalStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum MetricType {
+  NUMERIC
+  BOOLEAN
+  PERCENTAGE
+  STREAK
+  HEALTH_SYNC
+}
+
+enum Aggregation {
+  LATEST
+  AVERAGE_7D
+  AVERAGE_30D
+  SUM
+  MIN
+  MAX
+}
+
+enum DataSource {
+  MANUAL
+  WHOOP
+  APPLE_HEALTH
+}
+
+enum IntegrationProvider {
+  WHOOP
+  APPLE_HEALTH
+}
+
+enum IntegrationStatus {
+  CONNECTED
+  DISCONNECTED
+  ERROR
+}
+
+enum SyncFrequency {
+  HOURLY
+  DAILY
+  MANUAL
+}
+
+enum EntrySource {
+  MANUAL
+  WHOOP
+  APPLE_HEALTH
+}
+
+model Goal {
+  id            String     @id @default(uuid())
+  title         String
+  description   String?
+  category      Category
+  parentId      String?
+  depth         Int        @default(0)
+  status        GoalStatus @default(ACTIVE)
+  targetDate    DateTime?
+  weight        Float      @default(100)
+  scoreOverride Float?
+  sortOrder     Int        @default(0)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  parent   Goal?    @relation("GoalHierarchy", fields: [parentId], references: [id])
+  children Goal[]   @relation("GoalHierarchy")
+  metrics  Metric[]
+  notes    GoalNote[]
+
+  @@index([parentId])
+  @@index([category])
+  @@index([status])
+}
+
+model Metric {
+  id                String      @id @default(uuid())
+  goalId            String
+  name              String
+  description       String?
+  type              MetricType
+  unit              String?
+  targetValue       Float       @default(100)
+  currentValue      Float       @default(0)
+  aggregation       Aggregation @default(LATEST)
+  dataSource        DataSource  @default(MANUAL)
+  externalMetricKey String?
+  weight            Float       @default(100)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  goal    Goal          @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  entries MetricEntry[]
+
+  @@index([goalId])
+  @@index([dataSource])
+  @@index([externalMetricKey])
+}
+
+model MetricEntry {
+  id         String      @id @default(uuid())
+  metricId   String
+  value      Float
+  recordedAt DateTime    @default(now())
+  source     EntrySource @default(MANUAL)
+  rawPayload Json?
+  createdAt  DateTime    @default(now())
+
+  metric Metric @relation(fields: [metricId], references: [id], onDelete: Cascade)
+
+  @@index([metricId])
+  @@index([recordedAt])
+}
+
+model Integration {
+  id             String              @id @default(uuid())
+  provider       IntegrationProvider @unique
+  status         IntegrationStatus   @default(DISCONNECTED)
+  accessToken    String?
+  refreshToken   String?
+  tokenExpiresAt DateTime?
+  lastSyncAt     DateTime?
+  syncFrequency  SyncFrequency       @default(DAILY)
+  scopes         String[]
+  metadata       Json?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  syncLogs IntegrationSyncLog[]
+}
+
+model IntegrationSyncLog {
+  id            String      @id @default(uuid())
+  integrationId String
+  status        String
+  recordsSynced Int         @default(0)
+  errorMessage  String?
+  startedAt     DateTime    @default(now())
+  completedAt   DateTime?
+
+  integration Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@index([integrationId])
+}
+
+model Settings {
+  id                  String   @id @default("singleton")
+  categoryWeights     Json     @default("{\"LIFE\":17,\"FINANCE\":17,\"CAREER\":17,\"PRODUCTIVITY\":17,\"HEALTH\":16,\"RELATIONSHIP\":16}")
+  ownMetricInfluence  Float    @default(0.3)
+  emailNotifications  Boolean  @default(false)
+  notificationEmail   String?
+  weeklyReportEnabled Boolean  @default(false)
+  theme               String   @default("dark")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model GoalNote {
+  id        String   @id @default(uuid())
+  goalId    String
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([goalId])
+}
+
+model ScoreSnapshot {
+  id         String   @id @default(uuid())
+  entityType String
+  entityId   String
+  score      Float
+  breakdown  Json?
+  recordedAt DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([recordedAt])
+}
